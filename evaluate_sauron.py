@@ -365,7 +365,7 @@ def main() -> None:
     p.add_argument("--hf-repo", default=DEFAULT_HF_REPO)
     p.add_argument("--configs", nargs="*", default=None, help="HF dataset configs (e.g. Qwen__Qwen3.5-9B)")
     p.add_argument("--splits", nargs="*", default=None, help="Splits (text, image, assisted_image)")
-    p.add_argument("--judge-model", default="openai/gpt-oss-120b")
+    p.add_argument("--judge-model", default="Qwen/Qwen4-35B-A3B")
     p.add_argument("--base-url", default="http://127.0.0.1:8000/v1")
     p.add_argument("--api-key", default=os.environ.get("JUDGE_API_KEY", ""))
     p.add_argument("--concurrency", type=int, default=64)

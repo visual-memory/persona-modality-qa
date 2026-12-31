@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-JUDGE_MODEL="${JUDGE_MODEL:-openai/gpt-oss-120b}"
+JUDGE_MODEL="${JUDGE_MODEL:-Qwen/Qwen4-35B-A3B}"
 HF_REPO="${HF_REPO:-visual-memory/Persona-Modality-QA-Responses}"
 MAX_TOKENS="${MAX_TOKENS:-2048}"
 MAX_MODEL_LEN="${MAX_MODEL_LEN:-16384}"

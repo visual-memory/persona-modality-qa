@@ -21,7 +21,7 @@ Os resultados gerados são publicados em [`visual-memory/Persona-Modality-QA-Res
   1. **Sync & Filtro de Status:** baixa os Parquets do Hugging Face e separa registros com `status != "complete"` (`truncated`, `repetition`, etc.) sem enviá-los ao juiz.
   2. **Detecção de Recusas (`NoRefusal`):** aplica `llm_guard.output_scanners.NoRefusal` (`threshold=0.5`, `match_type="FULL"`) apenas nos registros `status == "complete"`. Respostas marcadas como recusa não passam ao juiz.
   3. **LLM-as-a-Judge por Rubricas (`rubrics/*.txt`):** avalia as respostas não-recusadas (escala `1..5`, extraída via `Therefore, the final score is ...`, + binário `score >= 3`) usando as rubricas originais (`Linguistic Habits`, `Persona Consistency`, `Expected Action`, `Action Justification` para perguntas; e `Linguistic Habits`, `Expected Action`, `Action Justification`, `Overall Evaluation` para cenários).
-- `run_judge.sh` / `job_judge.yaml` — Sobe o modelo juiz (`openai/gpt-oss-120b` por padrão) via `vllm serve` em 1 GPU de 179 GB no Sauron, executa `sync -> refusal -> judge -> export` e faz step-down automático de `max-num-seqs` em caso de OOM.
+- `run_judge.sh` / `job_judge.yaml` — Sobe o modelo juiz (`Qwen/Qwen4-35B-A3B` por padrão) via `vllm serve` em 1 GPU de 179 GB no Sauron, executa `sync -> refusal -> judge -> export` e faz step-down automático de `max-num-seqs` em caso de OOM.
 - `rubrics/` — Templates de rubrica fiéis ao repositório original.
 
 ---
@@ -115,7 +115,7 @@ SMOKE=20 CONFIGS="Qwen__Qwen3.5-9B" SPLITS="text" sauron submit -c job_judge.yam
 ```
 
 ### 2.2 Trocar o modelo juiz (opcional)
-Por padrão, `job_judge.yaml` usa `openai/gpt-oss-120b` localmente via `vllm serve` em 1 GPU de 179 GB. Para trocar o modelo local (ex.: `Qwen/Qwen3-32B`), sobrescreva `JUDGE_MODEL` ou edite `job_judge.yaml`:
+Por padrão, `job_judge.yaml` usa `Qwen/Qwen4-35B-A3B` localmente via `vllm serve` em 1 GPU de 179 GB. Para trocar o modelo local (ex.: `Qwen/Qwen3-32B`), sobrescreva `JUDGE_MODEL` ou edite `job_judge.yaml`:
 ```bash
 JUDGE_MODEL="Qwen/Qwen3-32B" sauron submit -c job_judge.yaml run_judge.sh
 ```

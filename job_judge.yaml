@@ -1,4 +1,4 @@
-name: persona-eval-gpt-oss-120b
+name: persona-eval-qwen4-35b-a3b
 image: vllm/vllm-openai:v0.29.0
 gpus: 1
 vram: 179
@@ -7,6 +7,6 @@ memory: 64g
 max_time: 48h
 workspace: persona-modality-qa
 env:
-  JUDGE_MODEL: openai/gpt-oss-120b
+  JUDGE_MODEL: Qwen/Qwen4-35B-A3B
   HF_REPO: visual-memory/Persona-Modality-QA-Responses
 script: run_judge.sh
