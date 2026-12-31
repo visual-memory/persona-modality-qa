@@ -1,0 +1,15 @@
+# Secrets & local env
+.env
+.venv/
+__pycache__/
+*.pyc
+
+# Data, logs, SQLite results & exports
+data/
+logs/
+results/
+hf_export/
+.upstream_ref/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal

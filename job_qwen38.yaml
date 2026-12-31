@@ -1,0 +1,13 @@
+name: persona-qa-qwen38-27b
+image: vllm/vllm-openai:v0.29.0
+gpus: 1
+vram: 179
+cpus: 8
+memory: 64g
+max_time: 48h
+workspace: persona-modality-qa
+env:
+  MODEL: Qwen/Qwen3.8-27B
+  MODALITIES: "Text,Image,Assisted Image"
+  BATCHES: "128 64 32 16 8 4 2 1"
+script: run_model.sh

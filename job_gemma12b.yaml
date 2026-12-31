@@ -1,0 +1,12 @@
+name: persona-qa-gemma4-12b
+image: vllm/vllm-openai:v0.29.0
+gpus: 1
+vram: 179
+cpus: 8
+memory: 32g
+max_time: 48h
+workspace: persona-modality-qa
+env:
+  MODEL: google/gemma-4-12B-it
+  MODALITIES: "Text,Image,Assisted Image"
+script: run_model.sh
