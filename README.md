@@ -1,89 +1,61 @@
 # Persona Modality QA (Sauron HPC)
 
-Pipeline de geração e exportação de QAs para experimentos de **Persona Modality** no cluster **Sauron**, baseado no trabalho [*A Thousand Words or An Image: Studying the Influence of Persona Modality in Multimodal LLMs*](https://arxiv.org/abs/2502.20504) ([`claws-lab/persona-modality`](https://github.com/claws-lab/persona-modality)).
+Pipeline de geração, exportação e **avaliação (NoRefusal + LLM-as-a-Judge)** de QAs para experimentos de **Persona Modality** no cluster **Sauron**, baseado no trabalho [*A Thousand Words or An Image: Studying the Influence of Persona Modality in Multimodal LLMs*](https://arxiv.org/abs/2502.20504) ([`claws-lab/persona-modality`](https://github.com/claws-lab/persona-modality)).
 
-Os resultados gerados são publicados em [`visual-memory/Persona-Modality-QA-Responses`](https://huggingface.co/datasets/visual-memory/Persona-Modality-QA-Responses), na coleção [`Persona Modality - Generated Images`](https://huggingface.co/collections/visual-memory/persona-modality-generated-images).
+Os resultados gerados estão publicados em [`visual-memory/Persona-Modality-QA-Responses`](https://huggingface.co/datasets/visual-memory/Persona-Modality-QA-Responses), na coleção [`Persona Modality - Generated Images`](https://huggingface.co/collections/visual-memory/persona-modality-generated-images).
 
 ---
 
 ## Estrutura do repositório
 
-- `prepare_sauron.py` — Consolida as imagens de persona (Parquets `qwen21`/`flux` + imagens `ernie`) e gera `data/manifest.json` e `data/personas.json`.
-- `generate_sauron.py` — Cliente assíncrono (`aiohttp`) que consulta o servidor vLLM local (`127.0.0.1:8000`) para as modalidades `Text`, `Image` e `Assisted Image` (60 perguntas/cenários por persona), salvando checkpoints em `results/responses_v2.sqlite` (SQLite WAL) e relatórios `summary_*.json` / `errors_*.json`.
-- `run_model.sh` — Script de execução do job no Sauron: inicia `vllm serve`, aguarda `/health`, executa `generate_sauron.py` com step-down automático de `max-num-seqs` (`512 -> 1`) em caso de OOM e limpa o cache do modelo quando todas as modalidades terminam.
-- `job_*.yaml` — Descritores de job do Sauron (`job_gemma12b.yaml`, `job_gemma26b.yaml`, `job_gemma31b.yaml`, `job_qwen35.yaml`, `job_qwen38.yaml`).
-- `export_hf.py` — Exporta os resultados do SQLite (em modo somente leitura) para Parquet comprimido (ZSTD) particionado por modelo/modalidade e faz o upload para o Hugging Face + vinculação à coleção.
-- `upstream/src/datasets/misc/` — `questions.json` e `scenarios.json` originais do artigo (60 itens no total).
+### Geração e Exportação (`main`)
+- `prepare_sauron.py` — Consolida as imagens de persona e gera `data/manifest.json` e `data/personas.json`.
+- `generate_sauron.py` — Cliente assíncrono (`aiohttp`) que consulta o vLLM local (`127.0.0.1:8000`) para `Text`, `Image` e `Assisted Image`, salvando checkpoints em `results/responses_v2.sqlite`.
+- `run_model.sh` / `job_*.yaml` — Scripts e YAMLs de submissão no Sauron.
+- `export_hf.py` — Exporta os resultados do SQLite para Parquet (ZSTD) e sobe para o Hugging Face.
+
+### Avaliação / Correção (`feat/llm-judge-eval`)
+- `evaluate_sauron.py` — Pipeline de avaliação em 3 etapas, lendo diretamente do dataset no Hugging Face (`visual-memory/Persona-Modality-QA-Responses`) e salvando checkpoints contínuos em `results/eval_<judge_slug>.sqlite`:
+  1. **Sync & Filtro de Status:** baixa os Parquets do Hugging Face e separa registros com `status != "complete"` (`truncated`, `repetition`, etc.) sem enviá-los ao juiz.
+  2. **Detecção de Recusas (`NoRefusal`):** aplica `llm_guard.output_scanners.NoRefusal` (`threshold=0.5`, `match_type="FULL"`) apenas nos registros `status == "complete"`. Respostas marcadas como recusa não passam ao juiz.
+  3. **LLM-as-a-Judge por Rubricas (`rubrics/*.txt`):** avalia as respostas não-recusadas (escala `1..5` + binário `score >= 3`) usando as rubricas originais (`Linguistic Habits`, `Persona Consistency`, `Expected Action`, `Action Justification` para perguntas; e `Linguistic Habits`, `Expected Action`, `Action Justification`, `Overall Evaluation` para cenários).
+- `run_judge.sh` / `job_judge.yaml` — Sobe o modelo juiz (`openai/gpt-oss-120b` por padrão) via `vllm serve` em 1 GPU de 179 GB no Sauron, executa `sync -> refusal -> judge -> export` e faz step-down automático de `max-num-seqs` em caso de OOM.
+- `rubrics/` — Templates de rubrica fiéis ao repositório original.
 
 ---
 
-## Pré-requisitos e dependências
+## Como executar a avaliação no Sauron
 
-### 1. Clonar no Sauron em `~/workspace`
+### 1. Clonar / atualizar o repositório e trocar para a branch
 ```bash
-cd ~/workspace
-git clone https://github.com/brunomcalura/persona-modality-qa.git
-cd persona-modality-qa
+cd ~/workspace/persona-modality-qa
+git fetch origin
+git checkout feat/llm-judge-eval
 ```
 
-### 2. Dependências Python (sessão de login / scripts auxiliares)
-Não é necessário construir container próprio: os jobs de inferência usam diretamente a imagem `vllm/vllm-openai:v0.29.0` no Sauron (que já inclui `vllm`, `torch`, `aiohttp` etc.).
+### 2. Garantir o `.env`
+Mantenha `HF_TOKEN=hf_...` em `~/workspace/persona-modality-qa/.env` (`chmod 600 .env`) para baixar/atualizar datasets privados ou publicar resultados.
 
-Para rodar `prepare_sauron.py` e `export_hf.py` na sessão de login, use [`uv`](https://docs.astral.sh/uv/) (já instalado no Sauron em `/usr/local/bin/uv`):
+### 3. Submeter o job de avaliação no Sauron
+O `run_judge.sh` cria automaticamente `.venv_eval` dentro do projeto (reaproveitando os pacotes do container `vllm/vllm-openai:v0.29.0`) e instala `aiohttp`, `pyarrow`, `huggingface_hub` e `llm-guard`.
+
+Submeta com:
 ```bash
-uv run --with pyarrow --with huggingface_hub python3 export_hf.py --help
-```
-Ou crie um ambiente local com:
-```bash
-uv venv .venv
-source .venv/bin/activate
-uv pip install aiohttp pyarrow huggingface_hub
+sauron submit -c job_judge.yaml run_judge.sh
 ```
 
-### 3. Configurar segredos (`.env`)
-Crie o arquivo `.env` na raiz do projeto (`~/workspace/persona-modality-qa/.env`, com `chmod 600 .env`) contendo o token do Hugging Face com permissão de escrita em `visual-memory`:
+Para testar primeiro com poucas avaliações (`SMOKE=20`) ou filtrar apenas um modelo/split:
 ```bash
-HF_TOKEN=hf_seu_token_aqui
-```
-*(Nunca versione o `.env`.)*
-
----
-
-## Como executar no Sauron
-
-### 1. Preparar os dados (`data/manifest.json` e `data/personas.json`)
-Coloque os Parquets das imagens em `data/parquets/{qwen21,flux}/<variant>/` (e garanta que as imagens do ERNIE estejam no caminho configurado em `prepare_sauron.py`) e rode:
-```bash
-uv run --with pyarrow python3 prepare_sauron.py --limit 200
+SMOKE=20 CONFIGS="Qwen__Qwen3.5-9B" SPLITS="text" sauron submit -c job_judge.yaml run_judge.sh
 ```
 
-### 2. Submeter os jobs de geração de QAs
-Sempre submeta via `sauron submit -c` (a imagem vLLM exige `-c` e a sessão de login não possui GPU):
+### 4. Trocar o modelo juiz (opcional)
+Para usar outro modelo local no Sauron (ex.: `Qwen/Qwen3-32B`), basta sobrescrever `JUDGE_MODEL` ou editar `job_judge.yaml`:
 ```bash
-sauron submit -c job_gemma12b.yaml run_model.sh
-sauron submit -c job_gemma26b.yaml run_model.sh
-sauron submit -c job_gemma31b.yaml run_model.sh
-sauron submit -c job_qwen35.yaml run_model.sh
-sauron submit -c job_qwen38.yaml run_model.sh
+JUDGE_MODEL="Qwen/Qwen3-32B" sauron submit -c job_judge.yaml run_judge.sh
 ```
-Para testar antes com poucas tarefas (`SMOKE=10`):
-```bash
-SMOKE=10 sauron submit -c job_gemma12b.yaml run_model.sh
-```
-Acompanhe fila, status e logs com:
-```bash
-sauron list
-sauron queue
-sauron logs <SEQ> -f
-```
-> **Retomada automática:** todos os resultados são gravados continuamente em `results/responses_v2.sqlite`. Se um job for interrompido ou atingir `max_time`, basta ressubmeter o mesmo YAML que ele pula os `task_id` já concluídos (`status='complete'`).
+Ou apontar `evaluate_sauron.py --base-url ... --api-key ... --judge-model ...` para uma API compatível com OpenAI.
 
-### 3. Exportar e subir para o Hugging Face
-Após a conclusão de cada modelo (quando `results/summary_<slug>.json` for gerado):
-```bash
-uv run --with pyarrow --with huggingface_hub python3 export_hf.py
-```
-Opções úteis:
-- `--export-only`: gera apenas os Parquets em `hf_export/`.
-- `--upload-only`: envia `hf_export/` para `visual-memory/Persona-Modality-QA-Responses` e vincula à coleção.
-- `--models google/gemma-4-31B-it`: exporta apenas modelos específicos.
+### 5. Retomada automática e saída
+- Todos os estágios gravam checkpoints contínuos em `results/eval_<judge_slug>.sqlite`. Se o job parar por erro ou `max_time`, basta ressubmeter `job_judge.yaml` que ele retoma de onde parou.
+- Ao final, o resumo consolidado é salvo em `results/eval_summary_<judge_slug>.json` (contagens por `status`, taxa de recusa e médias/pass-rate por rubrica, modelo e modalidade).
